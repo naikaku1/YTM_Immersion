@@ -90,7 +90,8 @@
       "js": [
         "src/js/page/loudness-bridge.js",
         "src/js/page/queue-bridge.js",
-        "src/js/page/quality-bridge.js"
+        "src/js/page/quality-bridge.js",
+        "src/js/page/video-id-bridge.js"
       ],
       "world": "MAIN",
       "run_at": "document_idle"

@@ -2094,19 +2094,12 @@ const pickArtworkSrc = (sessionSrc) => {
   return sessionSrc;
 };
 
-const getMetadata = () => {
-  // Prefer MediaSession metadata (most accurate)
-  if (navigator.mediaSession?.metadata) {
-    const { title, artist, album, artwork } = navigator.mediaSession.metadata;
-    return {
-      title: (title || '').toString(),
-      artist: (artist || '').toString(),
-      album: (album || '').toString(),
-      src: pickArtworkSrc(Array.isArray(artwork) && artwork.length ? artwork[artwork.length - 1].src : null)
-    };
-  }
+// 曲送りの後、MediaSession がいつまでも前の曲のままの時に、信じるのをやめた
+// MediaSession の「曲名///アーティスト名」。MediaSession が変わるまでは
+// プレイヤーバーの曲名を使う(shouldWaitForSettledMetadata が待ちきれなかった時に置く)。
+let _untrustedSessionKey = null;
 
-  // Fallback: read from player bar
+const readPlayerBarMetadata = () => {
   const tEl = document.querySelector(PLAYER_BAR_TITLE_SELECTOR);
   const aEl = document.querySelector(PLAYER_BAR_BYLINE_SELECTOR);
   if (!(tEl && aEl)) return null;
@@ -2119,6 +2112,35 @@ const getMetadata = () => {
     album: parts[1] || '',
     src: null
   };
+};
+
+const getMetadata = () => {
+  // Prefer MediaSession metadata (most accurate)
+  if (navigator.mediaSession?.metadata) {
+    const { title, artist, album, artwork } = navigator.mediaSession.metadata;
+    if (_untrustedSessionKey !== null) {
+      if (_untrustedSessionKey !== `${title}///${artist}`) {
+        _untrustedSessionKey = null;
+      } else {
+        // 前の曲のままの MediaSession を使うと、前の曲の歌詞を新しい曲に出してしまう
+        const bar = readPlayerBarMetadata();
+        if (bar && bar.title) {
+          const barSrc = PlayerBar.get()?.querySelector('img.image, ytmusic-track-info img')?.src || '';
+          bar.src = /googleusercontent\.com\//.test(barSrc) ? barSrc.replace(/=w\d+-h\d+[^/?#]*$/, '=w544-h544-l90-rj') : (barSrc || null);
+          return bar;
+        }
+      }
+    }
+    return {
+      title: (title || '').toString(),
+      artist: (artist || '').toString(),
+      album: (album || '').toString(),
+      src: pickArtworkSrc(Array.isArray(artwork) && artwork.length ? artwork[artwork.length - 1].src : null)
+    };
+  }
+
+  // Fallback: read from player bar
+  return readPlayerBarMetadata();
 };
 
 
@@ -11344,7 +11366,8 @@ document.addEventListener('dblclick', (e) => {
 // 題名に次の曲のアーティスト名が並んでいた。
 // videoId が変わったのにプレイヤーバーと MediaSession の曲名が噛み合わない
 // 間は、切り替えを少し待つ。バー側は「（feat. …）」を付けることがあるので
-// 包含で見る。噛み合わないまま 1.5 秒たったら、従来どおり先へ進む。
+// 包含で見る。噛み合わないまま 1.5 秒たったら先へ進むが、その時は
+// MediaSession が変わるまでプレイヤーバーの曲名を使う(_untrustedSessionKey)。
 const META_SETTLE_MAX_MS = 1500;
 const LYRICS_LOAD_DEBOUNCE_MS = 250;
 const META_SETTLE_RETRY_MS = 90;
@@ -11395,7 +11418,13 @@ const shouldWaitForSettledMetadata = (meta, videoId) => {
     _metaSettleVideoId = videoId;
     _metaSettleSince = now;
   }
-  if (now - _metaSettleSince >= META_SETTLE_MAX_MS) return false;
+  if (now - _metaSettleSince >= META_SETTLE_MAX_MS) {
+    // 待ちきれなかった。MediaSession が前の曲のまま止まっていることがあり、
+    // それを使うと前の曲の歌詞を引いて新しい曲に出し続けていた。
+    // MediaSession が変わるまでは、もう新しい曲になっているプレイヤーバーを使う。
+    _untrustedSessionKey = `${meta.title}///${meta.artist}`;
+    return false;
+  }
   // MediaSession が追いついてもプレイヤーバーは動かないので、自分で見直す
   clearTimeout(_metaSettleTimer);
   _metaSettleTimer = setTimeout(() => requestImmersionTick(), META_SETTLE_RETRY_MS);
@@ -12061,9 +12090,11 @@ const tick = async () => {
     }
   }
 
-  const meta = getMetadata();
+  let meta = getMetadata();
   if (!meta) return;
   if (shouldWaitForSettledMetadata(meta, getCurrentVideoId() || '')) return;
+  // 待ちきれずにプレイヤーバーの曲名へ切り替えた時は、読み直す
+  meta = getMetadata() || meta;
   // 「直前の tick でも追えていたか」を、フラグを更新する前に控える
   const wasTrackingBefore = _wasTrackingPlayback;
   _wasTrackingPlayback = true;

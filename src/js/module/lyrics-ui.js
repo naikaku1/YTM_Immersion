@@ -2207,9 +2207,24 @@ const getVideoIdFromEmbeddedPlayer = () => {
   return extractVideoIdFromHref(link && (link.getAttribute('href') || link.href));
 };
 
+// プレイヤーが今再生している videoId(ページ側の橋渡し page/video-id-bridge.js が
+// 読む)。DOM から推すより確か。プレイヤーバーに watch へのリンクが無い作りでは
+// URL の v= を使っていたが、曲送りの後も URL が前の曲のまま止まることがあった
+// (実機: URL は前の曲、埋め込みプレイヤーのリンクとプレイヤーは今の曲)。
+// YTM の歌詞は videoId で引くので、前の曲の歌詞が次の曲にも、その次の曲にも
+// 出続けた。広告の間と橋渡しが読めない時は null で、これまでどおり DOM から推す。
+const getPlayingVideoId = () => {
+  try {
+    document.dispatchEvent(new CustomEvent('ytmi-video-id-stamp'));
+    return document.documentElement.getAttribute('data-ytmi-video-id') || null;
+  } catch (e) {
+    return null;
+  }
+};
+
 const getCurrentVideoUrl = () => {
   try {
-    const domVid = getCurrentVideoIdFromDom();
+    const domVid = getPlayingVideoId() || getCurrentVideoIdFromDom();
     if (domVid) return `https://youtu.be/${domVid}`;
 
     const url = new URL(location.href);
@@ -2223,7 +2238,7 @@ const getCurrentVideoUrl = () => {
 
 const getCurrentVideoId = () => {
   try {
-    const domVid = getCurrentVideoIdFromDom();
+    const domVid = getPlayingVideoId() || getCurrentVideoIdFromDom();
     if (domVid) return domVid;
 
     const url = new URL(location.href);

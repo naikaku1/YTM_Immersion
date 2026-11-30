@@ -45,7 +45,7 @@ test('上げる時は後ろにリミッターを置き、上げない時は素�
 
 test('音の大きさはページ側の小さな橋渡しが置く。新しい権限は足さない', () => {
   const main = manifest.content_scripts.find(c => c.world === 'MAIN')
-  assert.deepEqual(main.js, ['src/js/page/loudness-bridge.js', 'src/js/page/queue-bridge.js', 'src/js/page/quality-bridge.js'])
+  assert.deepEqual(main.js, ['src/js/page/loudness-bridge.js', 'src/js/page/queue-bridge.js', 'src/js/page/quality-bridge.js', 'src/js/page/video-id-bridge.js'])
   assert.deepEqual(main.matches, ['https://music.youtube.com/*'])
   const iso = manifest.content_scripts.find(c => c.world !== 'MAIN')
   assert.ok(iso.js.indexOf('src/js/module/volume-leveler.js') < iso.js.indexOf('src/js/module/lyrics-ui.js'))

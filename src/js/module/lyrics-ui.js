@@ -160,9 +160,28 @@ const isLyricTitleHeaderLine = (line, nextLine, medianGapSec, trackTitle) => {
   return true;
 };
 
+// 「曲名 - 歌手」の形の見出し行。LRCHub(元は QQ音楽・KuGou)のデータは
+// 見出しのすぐ後にクレジット行が 0.1〜1 秒刻みで詰まって並ぶので、
+// 上の「次の歌詞まで大きく空いている」が当たらず、見出しで打ち切って
+// 後ろの「词：〜」「曲：〜」まで残っていた。
+// 曲名と区切り記号があり、さらに歌手名を含むか、すぐ後ろがクレジット行で
+// あるときだけ見出しとみなす。歌い出しがこの形になる曲はまず無い。
+const LYRIC_TITLE_SEPARATOR_RE = /\s[-–—－]\s|｜|\s\|\s/;
+
+const isLyricTitleArtistHeaderLine = (line, nextLine, trackTitle, trackArtist) => {
+  const raw = String(line?.text ?? '');
+  if (!LYRIC_TITLE_SEPARATOR_RE.test(raw)) return false;
+  const title = normalizeLyricHeaderText(trackTitle);
+  const text = normalizeLyricHeaderText(raw);
+  if (!title || !text || title.length < 2 || !text.includes(title)) return false;
+  const artist = normalizeLyricHeaderText(trackArtist);
+  if (artist && text.includes(artist)) return true;
+  return isLyricCreditLine(nextLine?.text);
+};
+
 const MAX_STRIPPED_HEADER_LINES = 6;
 
-const stripLeadingHeaderLines = (lines, trackTitle) => {
+const stripLeadingHeaderLines = (lines, trackTitle, trackArtist = '') => {
   if (!Array.isArray(lines) || lines.length < 3) return lines;
 
   const gaps = [];
@@ -179,6 +198,10 @@ const stripLeadingHeaderLines = (lines, trackTitle) => {
     const line = lines[start];
     if (isLyricCreditLine(line?.text)) { start += 1; continue; }
     if (isLyricTitleHeaderLine(line, lines[start + 1], medianGapSec, trackTitle)) {
+      start += 1;
+      continue;
+    }
+    if (isLyricTitleArtistHeaderLine(line, lines[start + 1], trackTitle, trackArtist)) {
       start += 1;
       continue;
     }
@@ -5393,7 +5416,8 @@ async function applyLyricsText(rawLyrics) {
   // 歌手メタデータの照合はパース直後の行番号を前提にしているので、
   // 見出し行を落とす前の並びを別に取っておく。
   const parsedWithHeaders = parsed;
-  parsed = stripLeadingHeaderLines(parsed, String(keyAtStart || '').split('///')[0]);
+  const [keyTitle = '', keyArtist = ''] = String(keyAtStart || '').split('///');
+  parsed = stripLeadingHeaderLines(parsed, keyTitle, keyArtist);
   const videoUrl = getCurrentVideoUrl();
 
   // duet: if sub.txt exists, hide (filter) the normal lines that match sub timestamps,
@@ -9232,16 +9256,24 @@ async function loadLyrics(meta, options = {}) {
     //   YTM優先   … YTM に同期歌詞があればそれ。無ければ LRCHub / LrcLib
     //   LRCHub優先 … LRCHub / LrcLib が歌詞を返せばそれ。無ければ YTM
     // 品質スコアによる自動判定はしない。設定した側が確実に優先される方が予測しやすい。
+    // background が外れと判定した歌詞の代わりに YouTube Music を採った時に立てる。
+    // キャッシュから出した歌詞も同じ外れなので、品質が下がっても替える
+    let ytmReplacesContradicted = false;
     try {
       const preferYtm = preferYtmSource;
       const backgroundSelection = selectLyricsPayload(res);
       const backgroundHasLyrics = !!res?.success && !!backgroundSelection.text.trim();
       const backgroundHasSrv3 = backgroundHasLyrics && backgroundSelection.mode === 'animated';
+      // background が「他の取得元と合わない(本文か時刻が外れ)」と判定した上で、
+      // 代わりが無いので出してきた歌詞。LRCHub優先でも、YouTube Music が
+      // 同期歌詞を持っていればそちらを出す(実機: フォルテシモの LRCHub は
+      // 全体に 1.1 秒早く、YouTube Music・KuGou・NetEase の時刻とずれている)。
+      const backgroundContradicted = backgroundHasLyrics && res?.agreement === 'contradicted';
 
       // LRCHub優先で、しかも LRCHub 側が既に歌詞を返しているなら YTM の結果は使わない。
       // ここで待つと、表示が YTM の完了まで丸ごと遅れてしまう
       // (カタログ解決が走る曲では1秒以上かかる)。走らせたままにして待たない。
-      if (preferYtm || !backgroundHasLyrics) {
+      if (preferYtm || !backgroundHasLyrics || backgroundContradicted) {
         // 上限で打ち切った回にここで待ち直すと、上の上限が無意味になる。
         // 他に歌詞があるならそれを出して、YTM は届いた時に差し替える。
         // 逆にどこからも歌詞が来ていないなら、YTM だけが頼りなので待つ。
@@ -9266,10 +9298,11 @@ async function loadLyrics(meta, options = {}) {
 
           if (useYtm) {
             const synced = !!ytmRes.hasSynced;
-            YTMLog.log(`[CS] YouTube Music を採用 (${synced ? '同期' : '時刻なし'} / ${preferYtm ? 'YTM優先' : 'LRCHubが空のためフォールバック'})`);
+            YTMLog.log(`[CS] YouTube Music を採用 (${synced ? '同期' : '時刻なし'} / ${preferYtm ? 'YTM優先' : (backgroundHasLyrics ? '他の取得元の歌詞が外れのため' : 'LRCHubが空のためフォールバック')})`);
             // フォールバックで採った場合は、あとから LRCHub が届いたら差し替えてよい。
             // 時刻なしの歌詞は同期歌詞に劣るので、YTM優先設定でも差し替えを許す。
             currentLyricsFromPreferredYtm = preferYtm && synced;
+            ytmReplacesContradicted = backgroundContradicted && synced;
             res = {
               ...res,
               success: true,
@@ -9277,7 +9310,8 @@ async function loadLyrics(meta, options = {}) {
               animated_lyrics: null,
               dynamicLines: null,
               lyricsSource: 'ytm',
-              fallbackUsed: !preferYtm || !synced,
+              // 外れの代わりに採った同期歌詞は暫定表示ではない(優先度を落とさない)
+              fallbackUsed: !(preferYtm || backgroundContradicted) || !synced,
               // background の突き合わせと経路名は background が出した歌詞のもの。
               // 経路名を残すと、YouTube Music を出しているのに「LRCHub」と表示していた。
               agreement: undefined,
@@ -9310,7 +9344,7 @@ async function loadLyrics(meta, options = {}) {
       currentLyricsResultPriority < 3 && selectedResponse.mode !== 'animated' &&
       typeof data === 'string' && data.trim() &&
       lyricsAgreement(data, responseLyrics || preferredLyrics) < LYRICS_AGREE_MIN;
-    if (responseReplacesWrong) {
+    if (responseReplacesWrong || (ytmReplacesContradicted && currentLyricsResultPriority < 3)) {
       YTMLog.log('[CS] キャッシュの歌詞は他の取得元と合わないので替える');
       currentLyricsResultPriority = responsePriority;
       currentLyricsQuality = selectedResponse.quality;

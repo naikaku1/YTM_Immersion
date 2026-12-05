@@ -854,3 +854,96 @@ test('どこにも歌詞が無ければ、今までどおり「無し」を返�
   assert.equal(harness.responses.length, 1)
   assert.equal(harness.responses[0].success, false)
 })
+
+// ── 時刻のずれた LRCHub の代わりを探す ─────────────────────────
+// LRCHub が速く答えた回は KuGou・NetEase などを起こさない。そのため、
+// YouTube Music の時刻と比べて LRCHub がずれていると分かっても、代わりが
+// 無く、ずれた LRCHub を出し続けていた(実機: 乃木坂46「フォルテシモ」)。
+
+const TIMED_LINES = ['ずぶ濡れになって走った', '世界が終わるような台風が', '駅前渋滞してる', 'ロータリー脇を抜けて',
+  '雑踏の中で君の名を叫んだ', 'フォルテシモだ', '僕の感情爆発しそうだ', '胸に募る想い']
+const timedLrc = (shift) => TIMED_LINES.map((line, i) => {
+  const t = 15 + i * 4 + shift
+  return `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}] ${line}`
+}).join('\n')
+const ON_TIME = timedLrc(0)
+const EARLY = timedLrc(-1.2)
+
+test('時刻のずれた LRCHub しか無ければ、起こしていなかった取得元から合う歌詞を探して替える', async () => {
+  let kugouCalls = 0
+  const harness = createBackgroundHarness({
+    api: { fetchFromLrchub: async () => asWordSync(EARLY) },
+    extra: { fetchFromKugou: async () => { kugouCalls += 1; return asWordSync(timedLrc(0.1)) } },
+  })
+  // YouTube Music の歌詞(その動画の時刻)が先に届いている
+  harness.dispatchMessage('LYRICS_REFERENCE', { request_id: requestPayload.request_id, lyrics: ON_TIME })
+  harness.dispatch({ ...requestPayload, lyric_source_mode: 'lrchub' })
+  await settle()
+
+  // 代わりが無いので LRCHub を出すが、外れと分かっていることは伝える
+  assert.equal(harness.responses[0].lyricsSource, 'lrchub')
+  assert.equal(harness.responses[0].agreement, 'contradicted')
+  assert.equal(kugouCalls, 1, '残りの取得元を起こしていない')
+  // まず YouTube Music の歌詞にすぐ替え(訂正)、合う単語同期が届いたらそちらへ上げる
+  const updates = harness.lyricsUpdates.map(u => u.message.payload)
+  assert.equal(updates[0].correction, true)
+  assert.equal(updates[0].lyricsSource, 'ytm')
+  assert.equal(updates[0].replaces, 'lrchub')
+  assert.equal(updates.at(-1).lyricsSource, 'kugou')
+  assert.equal(updates.at(-1).agreement, 'confirmed')
+})
+
+test('どこにも代わりが無ければ、YouTube Music 自身の同期歌詞に替える', async () => {
+  const harness = createBackgroundHarness({
+    api: { fetchFromLrchub: async () => asWordSync(EARLY) },
+  })
+  harness.dispatch({ ...requestPayload, lyric_source_mode: 'lrchub' })
+  await settle()
+  assert.equal(harness.responses[0].lyricsSource, 'lrchub')
+
+  // YouTube Music の歌詞は LRCHub より後に届くことが多い
+  harness.dispatchMessage('LYRICS_REFERENCE', { request_id: requestPayload.request_id, lyrics: ON_TIME })
+  await settle()
+  const correction = harness.lyricsUpdates.find(u => u.message.payload.correction === true)
+  assert.ok(correction, 'ずれた LRCHub のまま替えていない')
+  assert.equal(correction.message.payload.lyricsSource, 'ytm')
+  assert.equal(correction.message.payload.lyrics, ON_TIME)
+  assert.equal(correction.message.payload.replaces, 'lrchub')
+  assert.equal(correction.message.payload.track_key, requestPayload.track_key)
+  assert.equal(correction.message.payload.request_id, requestPayload.request_id)
+})
+
+test('時刻の合っている LRCHub なら、よその取得元を起こさず替えもしない', async () => {
+  let extraCalls = 0
+  const count = async () => { extraCalls += 1; return null }
+  const harness = createBackgroundHarness({
+    api: { fetchFromLrchub: async () => asWordSync(timedLrc(0.2)) },
+    extra: { fetchFromKugou: count, fetchFromNetease: count, fetchFromAmll: count, fetchFromBuaaa: count },
+  })
+  harness.dispatchMessage('LYRICS_REFERENCE', { request_id: requestPayload.request_id, lyrics: ON_TIME })
+  harness.dispatch({ ...requestPayload, lyric_source_mode: 'lrchub' })
+  await settle()
+  assert.equal(harness.responses[0].lyricsSource, 'lrchub')
+  assert.equal(harness.responses[0].agreement, 'confirmed')
+  assert.equal(extraCalls, 0)
+  assert.equal(harness.lyricsUpdates.filter(u => u.message.payload.correction).length, 0)
+})
+
+test('LRCHub が遅れて届いた回(フォールバック段で出した時)も、ずれていれば YouTube Music の歌詞に替える', async () => {
+  const hub = later()
+  const harness = createBackgroundHarness({
+    api: { fetchFromLrchub: () => hub.promise },
+  })
+  harness.dispatchMessage('LYRICS_REFERENCE', { request_id: requestPayload.request_id, lyrics: ON_TIME })
+  harness.dispatch({ ...requestPayload, lyric_source_mode: 'lrchub' })
+  // 早出しの待ち(テストでは 10ms)を越えてから届く
+  await new Promise(resolve => setTimeout(resolve, 30))
+  hub.resolve(asWordSync(EARLY))
+  await settle()
+  await settle()
+  assert.equal(harness.responses[0].lyricsSource, 'lrchub')
+  assert.equal(harness.responses[0].agreement, 'contradicted')
+  const correction = harness.lyricsUpdates.find(u => u.message.payload.correction === true)
+  assert.ok(correction, 'フォールバック段で出したずれた LRCHub を替えていない')
+  assert.equal(correction.message.payload.lyricsSource, 'ytm')
+})

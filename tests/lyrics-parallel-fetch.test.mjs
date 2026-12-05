@@ -80,7 +80,16 @@ test('単語同期の取得元はゲートの後ろのまま(据え置き)', () 
   // 4つは startRichProviders にまとめてあり、定義はゲートより前にあるが、
   // 起きるのは呼ばれた時だけ。見るべきは「どこで呼んでいるか」。
   const gateAt = indexOfAll(bgSource, 'const earlyPrimary = await Promise.race([')
+  // rescueMistimed の中の呼び出しは除く。出した歌詞が他の取得元と合わず、
+  // 代わりも手元に無いと分かった時にだけ走る(毎曲は叩かない)。
+  const rescueFrom = indexOfAll(bgSource, 'const deliveredIsWrongWithoutAlt = () => (')
+  const rescueTo = indexOfAll(bgSource, 'return mistimedRescue;\n      };\n\n')
+  const rescue = bgSource.slice(rescueFrom, rescueTo)
+  assert.match(rescue, /verdictOf\(deliveredResult\) === 'contradicted' && !bestAgreedResult\(\)/,
+    '外れと分かった時だけ起こすこと')
+  assert.match(rescue, /const rescueMistimed = \(\) => \{\n\s+if \(!deliveredIsWrongWithoutAlt\(\)\) return/)
   const callSites = [...bgSource.matchAll(/startRichProviders\(\)/g)].map(m => m.index)
+    .filter(at => !(at > rescueFrom && at < rescueTo))
   assert.ok(callSites.length > 0, 'startRichProviders を誰も呼んでいない')
   callSites.forEach(at => {
     assert.ok(at > gateAt, 'ゲートより前に起こしている(毎曲叩く形になっている)')

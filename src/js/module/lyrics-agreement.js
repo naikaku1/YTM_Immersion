@@ -139,6 +139,7 @@ const TIMING_MIN_MATCHES = 6;
 // 対応を探す先の行数。合いの手など、片方にしか無い行を飛ばせる幅
 const TIMING_LOOKAHEAD = 6;
 
+const TIMING_MAX_LINES = 1000;
 const LEADING_TIMES_RE = /^\s*(?:\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]\s*)+/;
 const TIME_TAG_RE = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const timedLinesCache = new Map();
@@ -157,6 +158,9 @@ const timedLinesOf = (lyrics) => {
     }
   }
   out.sort((a, b) => a.time - b.time);
+  // 1 曲は長くても数百行。桁違いに長いものが混ざっても、両方向の突き合わせの
+  // 手間が膨らまないよう、比べる行数を切る
+  if (out.length > TIMING_MAX_LINES) out.length = TIMING_MAX_LINES;
   timedLinesCache.set(lyrics, out);
   while (timedLinesCache.size > PREPARED_CACHE_MAX) timedLinesCache.delete(timedLinesCache.keys().next().value);
   return out;
@@ -170,10 +174,25 @@ export const timingAgreement = (a, b) => compareTiming(a, b)?.share ?? null;
 // ファイルを写していることがあり、写し同士は 1 票に数える
 const TIMING_SAME_SEC = 0.02;
 const TIMING_COPY_SHARE = 0.9;
-const compareTiming = (a, b) => {
-  const A = timedLinesOf(String(a ?? ''));
-  const B = timedLinesOf(String(b ?? ''));
-  if (A.length < TIMING_MIN_MATCHES || B.length < TIMING_MIN_MATCHES) return null;
+
+// 行の切り方の違う同じ行か。NetEase は「フォルテシモだ　僕の感情　爆発しそうだ」
+// のように 2 行を 1 行にまとめ、KuGou や LRCHub は分けて持つ。まとめた行の
+// 始まりは分けた側の最初の行の始まりと同じなので、片方がもう片方の頭に
+// 当たれば同じ行として時刻を比べる。以前は本文の完全一致しか見ておらず、
+// 対応が取れないまま「時刻を比べられない」になっていた。その結果、
+// 合っている 2 つ(KuGou と NetEase)が票にならず、1.2 秒ずれた LRCHub が
+// 外されずに出ていた(実機: 乃木坂46「フォルテシモ」)。
+// 頭が当たるだけで同じとみなすのは、短すぎると「wow」と「wowwow」のような
+// 別の行まで拾うので、短い方が 4 文字以上ある時に限る。
+const TIMING_PREFIX_MIN_CHARS = 4;
+const sameLineText = (x, y) => {
+  if (x === y) return true;
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  return Array.from(short).length >= TIMING_PREFIX_MIN_CHARS && long.startsWith(short);
+};
+
+// A の行を順に、B の中で対応する行を探す片道の突き合わせ
+const matchTimingOneWay = (A, B) => {
   let j = 0;
   let matches = 0;
   let close = 0;
@@ -181,7 +200,7 @@ const compareTiming = (a, b) => {
   for (const line of A) {
     const end = Math.min(B.length, j + TIMING_LOOKAHEAD);
     for (let k = j; k < end; k++) {
-      if (B[k].text !== line.text) continue;
+      if (!sameLineText(B[k].text, line.text)) continue;
       matches += 1;
       const d = Math.abs(B[k].time - line.time);
       if (d <= TIMING_AGREE_SEC) close += 1;
@@ -190,6 +209,20 @@ const compareTiming = (a, b) => {
       break;
     }
   }
+  return { matches, close, same };
+};
+
+// 片道だと、どちらから探すかで答えが変わる(実測: フォルテシモの KuGou と
+// NetEase は、KuGou から探すと 0.8、NetEase から探すと「比べられない」)。
+// 取得元は届いた順に並ぶので、届く順番で外れが決まったり決まらなかったり
+// していた。両方向で探し、対応の多く取れた方を使う。
+const compareTiming = (a, b) => {
+  const A = timedLinesOf(String(a ?? ''));
+  const B = timedLinesOf(String(b ?? ''));
+  if (A.length < TIMING_MIN_MATCHES || B.length < TIMING_MIN_MATCHES) return null;
+  const ab = matchTimingOneWay(A, B);
+  const ba = matchTimingOneWay(B, A);
+  const { matches, close, same } = ba.matches > ab.matches ? ba : ab;
   return matches >= TIMING_MIN_MATCHES ? { share: close / matches, copy: same / matches >= TIMING_COPY_SHARE } : null;
 };
 

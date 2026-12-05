@@ -772,6 +772,9 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
         }
         if (chosen.providerId === 'lrclib') sendLrcLibLyrics(chosen);
         else sendHubLyrics(chosen.res, chosen.source, chosen.providerId);
+        // 外れと分かっているのに出すしかなかった時は、代わりを探しに行く。
+        // 出す経路(早出し・フォールバック段)のどれから来ても漏れないよう、ここで起こす
+        void rescueMistimed();
       };
 
       // 外れと分かっているものしか手元に無い時は、代わりが届くまで少し待つ
@@ -795,7 +798,11 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
         if (!responded || !deliveredResult) return;
         if (verdictOf(deliveredResult) !== 'contradicted') return;
         const alt = bestAgreedResult();
-        if (!alt || alt === deliveredResult) return;
+        if (!alt) {
+          void rescueMistimed();
+          return;
+        }
+        if (alt === deliveredResult) return;
         const replaces = deliveredProviderId;
         YTMLog.log(`[BG] ${deliveredResult.source} は他の取得元と合わないので ${alt.source} に替える`);
         deliveredResult = alt;
@@ -803,6 +810,71 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
         deliveredHubQuality = alt.providerId === 'lrclib' ? 0 : getHubLyricsQuality(alt.res);
         void pushLyricsUpdate({ ...payloadOf(alt), correction: true, replaces });
       }
+
+      // ── 出した歌詞が外れなのに、代わりが手元に無い時 ──────────
+      // LRCHub が速く答えた回は、KuGou・NetEase などをわざと起こさない
+      // (よそのサーバーを無駄に叩かないため)。そのため、YouTube Music の
+      // 時刻と比べて LRCHub がずれていると分かっても、代わりに出せる歌詞が
+      // 無く、ずれた LRCHub を出し続けていた(実機: 乃木坂46「フォルテシモ」
+      // の LRCHub は全体に 1.1 秒早い。「LRCHub 優先」「単語同期 優先」で発生)。
+      //  1. YouTube Music 自身の同期歌詞が他と合っていれば、すぐそれに替える。
+      //     流れている動画そのものの時刻なので、いちばん確か
+      //  2. 起こしていなかった取得元も起こす。合う歌詞が届けば reviewDelivered
+      //     が訂正として替え、YouTube Music に替えた後なら単語同期への格上げとして
+      //     pushHubUpgrade が替える
+      let mistimedRescue = null;
+      const deliveredIsWrongWithoutAlt = () => (
+        responded && !!deliveredResult &&
+        verdictOf(deliveredResult) === 'contradicted' && !bestAgreedResult()
+      );
+      const switchToYtmLyrics = () => {
+        if (!deliveredIsWrongWithoutAlt()) return false;
+        const ytm = voters.find(v => v.providerId === 'ytm' && typeof v.lyrics === 'string');
+        if (!ytm || !/\[\d+:\d{2}(?:[.:]\d{1,3})?\]/.test(ytm.lyrics)) return false;
+        const ytmVerdict = Agreement.judgeLyrics(
+          [...[...pool.values()].map(entryOf), ...voters], { track },
+        ).get('ytm');
+        if (ytmVerdict !== 'confirmed') return false;
+        const replaces = deliveredProviderId;
+        YTMLog.log(`[BG] ${deliveredResult.source} は他の取得元と合わないので YouTube Music の歌詞に替える`);
+        deliveredResult = { source: 'ytm', providerId: 'ytm', res: { lyrics: ytm.lyrics } };
+        deliveredProviderId = 'ytm';
+        deliveredHubQuality = 2;
+        void pushLyricsUpdate({
+          success: true,
+          record_id: null,
+          lyrics: ytm.lyrics,
+          animated_lyrics: null,
+          dynamicLines: null,
+          subLyrics: '',
+          hasSelectCandidates: false,
+          candidates: [],
+          lyricsSource: 'ytm',
+          fallbackUsed: false,
+          lyricsQuality: 2,
+          offset_ms: 0,
+          agreement: 'confirmed',
+          correction: true,
+          replaces,
+          ...requestIdentity,
+        });
+        return true;
+      };
+      const rescueMistimed = () => {
+        if (!deliveredIsWrongWithoutAlt()) return mistimedRescue;
+        switchToYtmLyrics();
+        if (mistimedRescue) return mistimedRescue;
+        YTMLog.log('[BG] 出した歌詞が他の取得元と合わず代わりも無いので、残りの取得元にも聞く');
+        mistimedRescue = Promise.allSettled([
+          ...startRichProviders().selections,
+          simpMusicSelectionTask,
+        ].filter(Boolean))
+          .then(() => wordSyncFlushTimer)
+          // YouTube Music の歌詞が後から届いていれば、ここで替える
+          .then(() => { switchToYtmLyrics(); })
+          .catch(e => { YTMLog.debug('[BG] Mistimed rescue failed:', e); });
+        return mistimedRescue;
+      };
 
       // 「単語同期 優先」で届いた単語同期は、少し集めてから選ぶ
       const wordSyncPending = [];
@@ -1066,6 +1138,9 @@ chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
         }
         await deliverChecked(earlyPrimary);
         pushBestResolvedHubUpgrade();
+        // 出したものが外れと分かっていて代わりが無ければ、ここで探し終えるまで待つ
+        // (待たずに返すと、この回の残りの取得元を誰も起こさない)
+        await rescueMistimed();
         // DynamicLRC (4) が先着していても、最上位の srv3 (5) を検索する。
         if (getHubLyricsQuality(earlyPrimary.res) < 5) {
           const earlySearchTask = makeRawHubTask(

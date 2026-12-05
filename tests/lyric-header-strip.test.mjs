@@ -31,7 +31,7 @@ vm.runInContext(
 )
 const { parseLRCInternal, stripLeadingHeaderLines, isLyricCreditLine } = sandbox._x
 
-const strip = (lrc, title) => stripLeadingHeaderLines(parseLRCInternal(lrc).lines, title)
+const strip = (lrc, title, artist) => stripLeadingHeaderLines(parseLRCInternal(lrc).lines, title, artist)
 
 // 3.2秒間隔で普通に歌が続く行を作る
 const body = (count = 12, startSec = 20) => Array.from({ length: count }, (_, i) => {
@@ -110,6 +110,48 @@ test('曲名を含まない行は見出しとして落とさない', () => {
 
 test('曲名が分からない時は見出し判定をしない', () => {
   const kept = strip(`[00:00.62] Chocolate - Artist\n${body(12, 22.27)}`, '')
+  assert.equal(kept.length, 13)
+})
+
+// ── 「曲名 - 歌手」＋クレジットが詰まって並ぶ見出し(LRCHub) ─────
+
+// 実データ(君ロス / 乃木坂46)と同じ形。見出しのすぐ後にクレジットが詰まる。
+const kimilossHead = [
+  '[00:00.00] 君ロス (kimiloss) - 乃木坂46',
+  '[00:00.40] 词：秋元康',
+  '[00:00.80] 曲：ナスカ',
+  '[00:01.20] 编曲：樫原伸彦',
+  '[00:01.60] 制作人：秋元康',
+].join('\n')
+
+test('曲名 - 歌手の見出しと後ろのクレジットをまとめて落とす', () => {
+  const kept = strip(`${kimilossHead}\n${body(12, 15)}`, '君ロス', '乃木坂46')
+  assert.equal(kept.length, 12)
+  assert.equal(kept[0].text, 'line 0')
+})
+
+test('歌手名の表記が違っても、後ろがクレジット行なら見出しとして落とす', () => {
+  const kept = strip(`${kimilossHead}\n${body(12, 15)}`, '君ロス', 'Nogizaka46')
+  assert.equal(kept.length, 12)
+})
+
+test('歌手名が分からなくても、後ろがクレジット行なら見出しとして落とす', () => {
+  const kept = strip(`${kimilossHead}\n${body(12, 15)}`, '君ロス', '')
+  assert.equal(kept.length, 12)
+})
+
+test('曲名 - 歌手の見出しだけでも、歌手名が合えば落とす', () => {
+  const kept = strip(`[00:00.00] 君ロス - 乃木坂46\n${body(12, 3)}`, '君ロス', '乃木坂46')
+  assert.equal(kept.length, 12)
+})
+
+test('区切り記号の無い曲名の歌い出しは、歌手名が入っていても落とさない', () => {
+  const kept = strip(`[00:00.00] 君ロス 乃木坂46\n${body(12, 3)}`, '君ロス', '乃木坂46')
+  assert.equal(kept.length, 13)
+})
+
+test('曲名と区切りがあっても、歌手名もクレジットも無ければ落とさない', () => {
+  const kept = strip(`[00:00.00] 君ロス - 夜の歌\n${body(12, 3)}`, '君ロス', '乃木坂46')
   assert.equal(kept.length, 13)
 })
 

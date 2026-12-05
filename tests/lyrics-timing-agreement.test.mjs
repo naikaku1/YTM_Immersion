@@ -55,3 +55,51 @@ test('行は本文で対応を取る(片方にだけ合いの手があっても�
   assert.equal(A.timingAgreement(good, withAdlib), 1)
   assert.equal(A.timingAgreement(good, late3), 0)
 })
+
+// 2 行を 1 行にまとめた書き起こし(NetEase の形)。まとめた行の始まりは
+// 前半の行の始まりと同じ
+const merged = (shift) => LINES.reduce((out, l, i) => {
+  if (i % 2 === 0) out.push(stamp(10 + i * 4 + shift) + l + '　' + (LINES[i + 1] || ''))
+  return out
+}, []).join('\n')
+const MANY = [...LINES, ...LINES.map(l => l + 'よ')]
+const manyLrc = (shift) => MANY.map((l, i) => stamp(10 + i * 4 + shift) + l).join('\n')
+const manyMerged = (shift) => MANY.reduce((out, l, i) => {
+  if (i % 2 === 0) out.push(stamp(10 + i * 4 + shift) + l + '　' + (MANY[i + 1] || ''))
+  return out
+}, []).join('\n')
+
+test('行の切り方が違っても(2 行を 1 行にまとめていても)、頭の合う行どうしで時刻を比べる', () => {
+  assert.equal(A.timingAgreement(manyLrc(0), manyMerged(0.3)), 1)
+  assert.equal(A.timingAgreement(manyLrc(0), manyMerged(1.2)), 0)
+  // 対応の取れる行が少なすぎれば今まで通り判断しない
+  assert.equal(A.timingAgreement(good, merged(0)), null)
+})
+
+test('行のまとめ方が違う 2 つが合っていれば、1.2 秒ずれた 3 つ目を外す(フォルテシモの形)', () => {
+  // LRCHub が KuGou より全体に 1.2 秒早く、NetEase は 2 行ずつまとめている
+  assert.deepEqual(judge([
+    { providerId: 'lrchub', lyrics: manyLrc(-1.2) },
+    { providerId: 'kugou', lyrics: manyLrc(0) },
+    { providerId: 'netease', lyrics: manyMerged(-0.2) },
+  ]), { lrchub: 'contradicted', kugou: 'confirmed', netease: 'confirmed' })
+})
+
+test('頭が当たるだけで同じ行とみなすのは 4 文字以上の時だけ', () => {
+  const shortA = Array.from({ length: 8 }, (_, i) => stamp(10 + i * 4) + 'wow').join('\n')
+  const shortB = Array.from({ length: 8 }, (_, i) => stamp(10 + i * 4) + 'wowwow').join('\n')
+  assert.equal(A.timingAgreement(shortA, shortB), null)
+})
+
+test('届いた順番で見立てが変わらない(行の対応は両方向で探す)', () => {
+  const entries = [
+    { providerId: 'lrchub', lyrics: manyLrc(-1.2) },
+    { providerId: 'kugou', lyrics: manyLrc(0) },
+    { providerId: 'netease', lyrics: manyMerged(-0.2) },
+  ]
+  const orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+  for (const order of orders) {
+    assert.equal(judge(order.map(i => entries[i])).lrchub, 'contradicted', `順番 ${order}`)
+  }
+  assert.equal(A.timingAgreement(manyLrc(0), manyMerged(0.3)), A.timingAgreement(manyMerged(0.3), manyLrc(0)))
+})

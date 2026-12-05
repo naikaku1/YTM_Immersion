@@ -117,3 +117,21 @@ test('最初の応答でも、キャッシュの外れは裏付けのある歌�
   assert.match(load, /currentLyricsResultPriority < 3/)
   assert.match(load, /lyricsAgreement\(data, responseLyrics \|\| preferredLyrics\) < LYRICS_AGREE_MIN/)
 })
+
+test('YouTube Music の歌詞の訂正(ずれた LRCHub の代わり)も、表示中の LRCHub に対しては受ける', async () => {
+  const harness = createHarness({ shown: RIGHT, source: 'lrchub', quality: 3 })
+  await harness.run({ ...base, lyricsSource: 'ytm', lyrics: RIGHT, correction: true, replaces: 'lrchub' })
+  assert.deepEqual(harness.applied, [RIGHT])
+})
+
+test('LRCHub優先でも、background が外れと判定した歌詞の代わりに YouTube Music の同期歌詞を出す', () => {
+  const branch = ui.slice(ui.indexOf('const backgroundHasSrv3 = backgroundHasLyrics'), ui.indexOf('const selectedResponse = selectLyricsPayload(res);'))
+  assert.match(branch, /const backgroundContradicted = backgroundHasLyrics && res\?\.agreement === 'contradicted'/)
+  assert.match(branch, /if \(preferYtm \|\| !backgroundHasLyrics \|\| backgroundContradicted\) \{/)
+  // 代わりに採った同期歌詞は暫定表示(優先度 1)にしない
+  assert.match(branch, /fallbackUsed: !\(preferYtm \|\| backgroundContradicted\) \|\| !synced/)
+  assert.match(branch, /ytmReplacesContradicted = backgroundContradicted && synced/)
+  // キャッシュから出した外れ(単語同期で品質が上)も、品質が下がっても替える
+  const load = ui.slice(ui.indexOf('const responsePriority = hasResponseLyrics'), ui.indexOf('// A late LRCHub event can overtake'))
+  assert.match(load, /ytmReplacesContradicted && currentLyricsResultPriority < 3/)
+})

@@ -47,11 +47,11 @@ test('後ろの組は同じ列の中にある(隠れ方も位置もボタン列�
   assert.match(css, /#ytm-app-btn-area::before \{[^}]*width: 1px;/)
 })
 
-test('組には読み上げ用の名前があり、4 言語ぶんある', () => {
+test('組には読み上げ用の名前があり、5 言語ぶんある', () => {
   assert.match(ui, /ui\.appBtnArea\.setAttribute\('role', 'group'\);/)
   const fn = ui.slice(ui.indexOf('function applyButtonLabels()'), ui.indexOf('\nfunction updateMetaUI'))
   assert.match(fn, /ui\.appBtnArea\.setAttribute\('aria-label', t\('btn_group_app'\)\)/)
-  assert.equal((ns.match(/btn_group_app:/g) || []).length, 4)
+  assert.equal((ns.match(/btn_group_app:/g) || []).length, 5)
 })
 
 // 動画モードでは歌詞の列が画面から消える。以前はそこで歌詞カードを押すと、

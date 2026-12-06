@@ -21,7 +21,7 @@
 * **Your own lyrics:** Load `.lrc` (including enhanced LRC), TTML or `.txt` files for songs that have no lyrics.
 * **Daily Replay:** A look back at what you've been listening to.
 
-The interface is available in English, Japanese, Korean and Chinese.
+The interface is available in English, Japanese, Korean, Simplified Chinese and Traditional Chinese.
 
 ---
 

@@ -116,7 +116,7 @@ test('広告の間は歌詞を隠して知らせを出す(CSS)', () => {
   assert.match(cssSource, /body\.ytm-custom-layout\.ytm-ad-playing \.ytm-ad-notice \{[^}]*display: flex;/)
 })
 
-test('知らせの文言は 4 言語ぶんある', () => {
-  assert.equal((nsSource.match(/ad_notice_title:/g) || []).length, 4)
-  assert.equal((nsSource.match(/ad_notice_sub:/g) || []).length, 4)
+test('知らせの文言は 5 言語ぶんある', () => {
+  assert.equal((nsSource.match(/ad_notice_title:/g) || []).length, 5)
+  assert.equal((nsSource.match(/ad_notice_sub:/g) || []).length, 5)
 })

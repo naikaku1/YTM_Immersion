@@ -20,7 +20,9 @@ const resolveDeepLTargetLang = (lang) => {
     case 'fr': return 'FR';
     case 'de': return 'DE';
     case 'es': return 'ES';
-    case 'zh': case 'zh-cn': case 'zh-tw': return 'ZH';
+    case 'zh': case 'zh-cn': case 'zh-hans': return 'ZH';
+    // 繁体字(台湾)。DeepL は ZH-HANT で繁体字に訳す
+    case 'zh-tw': case 'zh-hant': case 'zh-hk': return 'ZH-HANT';
     default: return 'JA';
   }
 };
@@ -3823,12 +3825,22 @@ function setupScrollResumeEvents() {
 
 let lyricsTranslationMap = {};
 
+// 訳す先の言語。繁体字('zh-tw')は簡体字('zh')と分けて持つ
+// (繁体字の画面の「自動」と、訳す先の「繁體中文」)。
 const normalizeTranslationLangKey = (lang) => {
   const key = String(lang || '').trim().toLowerCase();
   if (key === 'jp') return 'ja';
   if (key === 'kr') return 'ko';
-  if (key === 'cn' || key === 'zh-cn' || key === 'zh-tw') return 'zh';
+  if (key === 'zh-tw' || key === 'zh-hk' || key === 'zh-mo' || key === 'zh-hant') return 'zh-tw';
+  if (key === 'cn' || key === 'zh-cn' || key === 'zh-hans') return 'zh';
   return key;
+};
+
+// 共有翻訳(LRCHub)の訳の言語。LRCHub の中国語は CN の 1 つだけで、字体は
+// 決まっていない(実際は簡体字)。届いた中国語の訳はこれまでどおり全部 'zh' に寄せる。
+const normalizeSharedTranslationKey = (lang) => {
+  const key = normalizeTranslationLangKey(lang);
+  return key === 'zh-tw' ? 'zh' : key;
 };
 
 const toLrchubTranslateLang = (lang) => {
@@ -3837,7 +3849,9 @@ const toLrchubTranslateLang = (lang) => {
   if (key === 'ja') return 'JA';
   if (key === 'en') return 'EN';
   if (key === 'ko') return 'KO';
-  if (key === 'zh') return 'CN';
+  // 繁体字の共有翻訳は無いので、簡体字(CN)を取っておく。機械翻訳で繁体字に
+  // 訳せない時と、訳し終わるまでの間だけ出す(applyTranslations)
+  if (key === 'zh' || key === 'zh-tw') return 'CN';
   return key.toUpperCase();
 };
 
@@ -3867,7 +3881,7 @@ const normalizeTranslationsToLrcMapLocal = (input) => {
 
   if (input.lrc_map && typeof input.lrc_map === 'object') {
     Object.entries(input.lrc_map).forEach(([lang, value]) => {
-      const key = normalizeTranslationLangKey(lang);
+      const key = normalizeSharedTranslationKey(lang);
       const lyrics = extractTranslationLyricsLocal(value);
       if (key && lyrics) out[key] = lyrics;
     });
@@ -3876,7 +3890,7 @@ const normalizeTranslationsToLrcMapLocal = (input) => {
   if (Array.isArray(input)) {
     input.forEach(item => {
       if (!item) return;
-      const key = normalizeTranslationLangKey(item.language || item.lang || item.target_lang || item.targetLang);
+      const key = normalizeSharedTranslationKey(item.language || item.lang || item.target_lang || item.targetLang);
       const lyrics = extractTranslationLyricsLocal(item);
       if (key && lyrics) out[key] = lyrics;
     });
@@ -3886,7 +3900,7 @@ const normalizeTranslationsToLrcMapLocal = (input) => {
   if (typeof input === 'object') {
     Object.entries(input).forEach(([lang, value]) => {
       if (lang === 'lrc_map') return;
-      const key = normalizeTranslationLangKey(value?.language || value?.lang || lang);
+      const key = normalizeSharedTranslationKey(value?.language || value?.lang || lang);
       const lyrics = extractTranslationLyricsLocal(value);
       if (key && lyrics) out[key] = lyrics;
     });
@@ -3900,7 +3914,7 @@ const resolveTranslationLang = (lang) => {
   const key = normalizeTranslationLangKey(lang);
   if (key !== 'auto') return key;
   const ui = normalizeTranslationLangKey(config.uiLang);
-  return ['ja', 'en', 'ko', 'zh'].includes(ui) ? ui : 'en';
+  return ['ja', 'en', 'ko', 'zh', 'zh-tw'].includes(ui) ? ui : 'en';
 };
 
 const getRequestedTranslationLangs = () => {
@@ -3933,7 +3947,7 @@ async function applyTranslations(baseLines, youtubeUrl) {
   let lrcMap = config.useSharedTranslateApi ? { ...(lyricsTranslationMap || {}) } : {};
   if (config.useSharedTranslateApi) {
     try {
-      const missingLangs = langsToFetch.filter(lang => !lrcMap[normalizeTranslationLangKey(lang)]);
+      const missingLangs = langsToFetch.filter(lang => !lrcMap[normalizeSharedTranslationKey(lang)]);
       if (missingLangs.length) {
         const metaNow = getMetadata();
         const artist = metaNow?.artist || '';
@@ -3967,7 +3981,8 @@ async function applyTranslations(baseLines, youtubeUrl) {
 
   langsToFetch.forEach(lang => {
     const langKey = normalizeTranslationLangKey(lang);
-    const lrc = (lrcMap && lrcMap[langKey]) || '';
+    // 繁体字には共有翻訳が無い(LRCHub の中国語は簡体字)ので、機械翻訳で繁体字に訳す
+    const lrc = langKey === 'zh-tw' ? '' : ((lrcMap && lrcMap[langKey]) || '');
     if (lrc) {
       const parsed = parseLRCNoFlag(lrc);
       transLinesByLang[langKey] = parsed;
@@ -4011,6 +4026,13 @@ async function applyTranslations(baseLines, youtubeUrl) {
         engines.add('builtin');
       }
     }
+  }
+  // 繁体字に機械翻訳で訳せなかった(キーも Chrome の翻訳も無い・言語データが未取得)
+  // 時と、Chrome の翻訳が訳し終わるまでの間は、簡体字の共有翻訳があればそれを出す。
+  // 何も出ないよりは読める。訳し終われば描き直しで繁体字に替わる。
+  if (needDeepL.includes('zh-tw') && !transLinesByLang['zh-tw'] && lrcMap && lrcMap.zh) {
+    transLinesByLang['zh-tw'] = parseLRCNoFlag(lrcMap.zh);
+    engines.add('shared');
   }
   syncBuiltinDownloadPrompt(builtinPromptWant);
   setTranslationEngineBadge(engines);
@@ -7762,7 +7784,8 @@ function renderSettingsPanel() {
                   <button class="ytm-lang-pill" data-value="ja">日本語</button>
                   <button class="ytm-lang-pill" data-value="en">English</button>
                   <button class="ytm-lang-pill" data-value="ko">한국어</button>
-                  <button class="ytm-lang-pill" data-value="zh">中文</button>
+                  <button class="ytm-lang-pill" data-value="zh">简体中文</button>
+                  <button class="ytm-lang-pill" data-value="zh-TW">繁體中文</button>
                   <button class="ytm-lang-pill" data-value="original">${t('settings_lang_original')}</button>
                 </div>
               </div>
@@ -8299,27 +8322,7 @@ function renderSettingsPanel() {
       refreshMeaningUi();
     }
 
-    if (uiLanguageChanged) {
-      applyButtonLabels();
-      applyLyricsSourceBadgeText();
-      PlayerBar.refresh();
-      const replayWasActive = !!ui.replayPanel?.classList.contains('active');
-      const replayRange = ui.replayPanel?.dataset?.range || 'day';
-      if (ui.replayPanel) {
-        ui.replayPanel.remove();
-        ui.replayPanel = null;
-        createReplayPanel();
-        ui.replayPanel.dataset.range = replayRange;
-        ui.replayPanel.querySelectorAll('.ytm-lang-pill').forEach(pill => {
-          pill.classList.toggle('active', pill.dataset.range === replayRange);
-        });
-        if (replayWasActive) {
-          ui.replayPanel.classList.add('active');
-          ReplayManager.renderUI();
-        }
-      }
-      renderSettingsPanel();
-    }
+    if (uiLanguageChanged) refreshUiLanguage();
   };
   ui.settings._commitSettings = commitSettings;
 
@@ -11718,6 +11721,8 @@ const shouldShowImmersion = () => {
 const setCustomLayoutClass = (shown) => {
   document.body.classList.toggle('ytm-custom-layout', shown);
   document.documentElement.classList.toggle('ytm-custom-layout-root', shown);
+  // ボタン・ショートカット・読み込み時の自動表示のどれで開いても、ここを通る
+  if (shown) maybeShowZhTwNotice();
 };
 
 const applyImmersionShown = (shown) => {
@@ -11734,6 +11739,88 @@ const applyImmersionShown = (shown) => {
   // 広がり直し、閉じる/戻る・IMMERSION の二度押しで戻るたびにバーが組み替わって見えた
   balanceWizBar();
 };
+
+// 表示言語を変えた後、画面に出ている文言を新しい言語で描き直す
+// (設定の保存と、繁体字の知らせの「切り替え」から呼ぶ)。
+function refreshUiLanguage() {
+  applyButtonLabels();
+  applyLyricsSourceBadgeText();
+  PlayerBar.refresh();
+  const replayWasActive = !!ui.replayPanel?.classList.contains('active');
+  const replayRange = ui.replayPanel?.dataset?.range || 'day';
+  if (ui.replayPanel) {
+    ui.replayPanel.remove();
+    ui.replayPanel = null;
+    createReplayPanel();
+    ui.replayPanel.dataset.range = replayRange;
+    ui.replayPanel.querySelectorAll('.ytm-lang-pill').forEach(pill => {
+      pill.classList.toggle('active', pill.dataset.range === replayRange);
+    });
+    if (replayWasActive) {
+      ui.replayPanel.classList.add('active');
+      ReplayManager.renderUI();
+    }
+  }
+  renderSettingsPanel();
+}
+
+// ── 繁体字の表示言語ができたことの知らせ ─────────────────────
+// 前の版は台湾・香港の Chrome でも簡体字で始まり、設定を一度保存すると
+// 簡体字が残る(保存した値がブラウザの言語より勝つ)。そのままでは繁体字が
+// できたことに気づかないので、Chrome の言語が繁体字の人にだけ、Immersion を
+// 開いた時に 1 回だけ知らせ、押せば切り替える。
+// 簡体字など他の言語の Chrome には出さない。地域の名前は出さず、字体
+// (繁體中文)だけを言う。
+const ZH_TW_NOTICE_KEY = 'ytm_zh_tw_notice_shown';
+let zhTwNoticeChecked = false;
+async function maybeShowZhTwNotice() {
+  if (zhTwNoticeChecked) return;
+  zhTwNoticeChecked = true;
+  if (DEFAULT_UI_LANG !== 'zh-TW') return;
+  // 保存した表示言語が無ければ Chrome の言語(= 繁体字)で出ている
+  const storedUiLang = await storage.get('ytm_ui_lang');
+  if (!storedUiLang || storedUiLang === 'zh-TW') return;
+  if (await storage.get(ZH_TW_NOTICE_KEY)) return;
+  await storage.set(ZH_TW_NOTICE_KEY, true);
+
+  document.getElementById('ytm-zh-tw-notice')?.remove();
+  const box = document.createElement('div');
+  box.id = 'ytm-zh-tw-notice';
+  box.setAttribute('role', 'status');
+  box.lang = 'zh-Hant';
+  const text = document.createElement('span');
+  text.className = 'ytm-zh-tw-notice-text';
+  text.textContent = '繁體中文介面已推出';
+  const switchBtn = document.createElement('button');
+  switchBtn.type = 'button';
+  switchBtn.className = 'ytm-zh-tw-notice-switch';
+  switchBtn.textContent = '切換為繁體中文';
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'ytm-zh-tw-notice-close';
+  closeBtn.setAttribute('aria-label', '關閉');
+  closeBtn.textContent = '×';
+  box.append(text, switchBtn, closeBtn);
+  document.body.appendChild(box);
+  requestAnimationFrame(() => box.classList.add('visible'));
+
+  const dismiss = () => {
+    box.classList.remove('visible');
+    setTimeout(() => box.remove(), 300);
+  };
+  closeBtn.addEventListener('click', (e) => { e.stopPropagation(); dismiss(); });
+  switchBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    dismiss();
+    config.uiLang = 'zh-TW';
+    // 設定を開いたまま押した時、保存せずに閉じても前の言語へ戻さない
+    if (settingsSession?.snapshot) settingsSession.snapshot.uiLang = 'zh-TW';
+    await storage.set('ytm_ui_lang', 'zh-TW');
+    refreshUiLanguage();
+    // 訳す先が「自動」なら繁体字で訳し直す。読みの出方も表示言語で変わる
+    if (lastRawLyricsText) await applyLyricsText(lastRawLyricsText);
+  });
+}
 
 const setImmersionOpen = (open) => {
   config.mode = !!open;

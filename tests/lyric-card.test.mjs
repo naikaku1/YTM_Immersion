@@ -117,9 +117,9 @@ test('選んでいる間は行を押してもシークしない', () => {
   assert.match(handler, /e\.preventDefault\(\);\s*e\.stopPropagation\(\);/)
 })
 
-test('文言は 4 言語ぶんある', () => {
+test('文言は 5 言語ぶんある', () => {
   for (const key of ['btn_lyric_card', 'lyric_card_title', 'lyric_card_selected', 'lyric_card_hint', 'lyric_card_make', 'lyric_card_cancel', 'lyric_card_unavailable', 'lyric_card_failed']) {
-    assert.equal((nsSource.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 4, key)
+    assert.equal((nsSource.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 5, key)
   }
 })
 
@@ -181,11 +181,11 @@ test('リンクはカードの最初の行から始まる(&t=秒、切り捨て)
   assert.equal(loadShare({ videoId: null }).songUrl(83), null)
 })
 
-test('X とリンクのコピーは、どちらも時刻付きのリンクを使う。文言は 4 言語ぶんある', () => {
+test('X とリンクのコピーは、どちらも時刻付きのリンクを使う。文言は 5 言語ぶんある', () => {
   assert.match(cardSource, /const url = songUrl\(startSec\);\s*const params = new URLSearchParams\(\{ text: postTextFor\(info, !!\(url && startSec\)\) \}\);/)
   assert.match(cardSource, /const linkBtn = root\.querySelector\('\.replay-share-link'\);\s*const url = songUrl\(startSec\);/)
   assert.match(uiSource, /v\.currentTime = lyricTimeToVideoTime\(lyricTime\) \+ timeOffset;/)
   for (const key of ['lyric_card_post_credit', 'lyric_card_post_credit_title', 'lyric_card_post_listen_at', 'lyric_card_post_listen']) {
-    assert.equal((nsSource.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 4, key)
+    assert.equal((nsSource.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 5, key)
   }
 })

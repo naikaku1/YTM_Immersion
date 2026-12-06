@@ -35,7 +35,7 @@ test('singer color reflection is enabled by default and persisted through settin
 })
 
 test('singer color setting has labels in every supported UI locale', () => {
-  for (const lang of ['ja', 'en', 'ko', 'zh']) {
+  for (const lang of ['ja', 'en', 'ko', 'zh', "'zh-TW'"]) {
     assert.match(localeBlock(lang), /settings_singer_colors: "[^"]+"/, `${lang} の文言がない`)
   }
 

@@ -3,7 +3,7 @@
 //   - 設定がオンの時だけ、出ている確認の「はい」を押す
 //   - 見えていない確認(閉じた後に残っている要素)には触らない
 //   - 押した直後は押し直さない
-//   - 新機能は新しい module。設定のリセット・4 言語の文言・読み込み順も揃える
+//   - 新機能は新しい module。設定のリセット・5 言語の文言・読み込み順も揃える
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -117,8 +117,8 @@ test('manifest の content script に lyrics-ui.js より先に入っている',
   assert.ok(js.indexOf('src/js/module/auto-continue.js') < js.indexOf('src/js/module/lyrics-ui.js'))
 })
 
-test('設定の文言は 4 言語ぶんある', () => {
+test('設定の文言は 5 言語ぶんある', () => {
   for (const key of ['settings_auto_continue', 'settings_auto_continue_desc']) {
-    assert.equal(ns.split(`${key}:`).length - 1, 4, key)
+    assert.equal(ns.split(`${key}:`).length - 1, 5, key)
   }
 })

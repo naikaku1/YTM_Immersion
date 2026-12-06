@@ -20,7 +20,7 @@ const template = (() => {
   return ui.slice(from, ui.indexOf('    `;', from)).replace(/\$\{[^}]*\}/g, '')
 })()
 
-const ALLOWED = new Set(['YTM Immersion', '日本語', 'English', '한국어', '中文', 'DeepL API Key', 'ms'])
+const ALLOWED = new Set(['YTM Immersion', '日本語', 'English', '한국어', '中文', '简体中文', '繁體中文', 'DeepL API Key', 'ms'])
 
 test('設定パネルの本文に固定の文言が無い', () => {
   const leftovers = [...template.matchAll(/>([^<>]*)</g)]
@@ -44,11 +44,11 @@ test('データのタブの確認と知らせも表示言語に合わせる', ()
   }
 })
 
-test('設定パネルで引く文言は 4 言語ぶんある', () => {
+test('設定パネルで引く文言は 5 言語ぶんある', () => {
   const render = ui.slice(ui.indexOf('function renderSettingsPanel() {'), ui.indexOf('\nfunction createReplayPanel()'))
   const keys = new Set([...render.matchAll(/t\('(settings_[a-z_]+)'\)/g)].map(m => m[1]))
   assert.ok(keys.size >= 40, `少なすぎる: ${keys.size}`)
   for (const key of keys) {
-    assert.equal((ns.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 4, key)
+    assert.equal((ns.match(new RegExp(`\\b${key}:`, 'g')) || []).length, 5, key)
   }
 })

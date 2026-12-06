@@ -68,9 +68,9 @@ test('別タブのボタンは、拡張から切り離されていたら送ら�
   assert.match(handler, /showExtraProvidersReloadNotice\(\)/)
 })
 
-test('再読み込みの案内は4言語とも持っている', () => {
+test('再読み込みの案内は全部の言語が持っている', () => {
   const count = (namespaceJs.match(/settings_extra_providers_reload: "/g) || []).length
-  assert.equal(count, 4)
+  assert.equal(count, panelLangs.length)
 })
 
 // 差し込み部分だけを切り出して、偽の DOM の上で動かす。
@@ -334,12 +334,13 @@ const optionsText = (() => {
 })()
 
 // 設定パネルの言語(namespace.js の LOCAL_FALLBACK_TEXTS)と同じだけ持つ
+// 繁体字は 'zh-TW' と引用符つきで書いてあるので、それも拾う
 const panelLangs = [...new Set(
-  [...namespaceJs.matchAll(/^\s{4}(\w{2}):\s*\{\s*$/gm)].map(m => m[1]),
+  [...namespaceJs.matchAll(/^\s{4}(?:(\w{2})|'([\w-]+)'):\s*\{\s*$/gm)].map(m => m[1] || m[2]),
 )]
 
 test('許可ページは設定パネルと同じ言語を全部持っている', () => {
-  assert.ok(panelLangs.length >= 4, `パネルの言語を拾えていない: ${panelLangs}`)
+  assert.ok(panelLangs.length >= 5, `パネルの言語を拾えていない: ${panelLangs}`)
   for (const lang of panelLangs) {
     assert.ok(optionsText[lang], `許可ページに ${lang} が無い`)
   }

@@ -37,7 +37,7 @@ import {
 
 // namespace.js の辞書は content script のスコープに置かれた素の const で、
 // 拡張のページからは読めない。ここで要るのは数行なので持たせる。
-// 言語は設定パネルと同じ4つ。差し込まれた時にパネルと言語が食い違わないように。
+// 言語は設定パネルと同じ 5 つ(繁体字は 'zh-TW')。差し込まれた時にパネルと言語が食い違わないように。
 const TEXT = {
   ja: {
     title: '歌詞ソース',
@@ -315,6 +315,74 @@ const TEXT = {
       },
     },
   },
+  'zh-TW': {
+    title: '歌詞來源',
+    lead: '選擇從哪裡取得歌詞。關閉的來源不會被連線。',
+    privacy: '<strong>傳送給額外來源的內容：</strong>歌曲名稱、歌手名稱和歌曲長度。' +
+      '對 LiriQo 和 BuaaaBot 還會額外傳送 YouTube 影片 ID。' +
+      '不會傳送帳號資訊或播放紀錄。可以隨時在這裡撤銷權限。',
+    granted: '已允許',
+    denied: '未取得權限。',
+    removed: '已撤銷權限。',
+    sharedWith: '{name} 使用相同的連線目標，在關閉它之前無法關閉此項。',
+    saved: '已允許。將從下一首歌開始使用。',
+    groupBuiltin: '標準來源',
+    groupBuiltinNote: '不需要額外權限即可使用。不需要的可以關閉。',
+    groupExtra: '額外來源',
+    groupExtraNote: '這些來源提供逐字點亮的歌詞（逐字同步）。開啟時會要求 Chrome 權限。',
+    builtinOn: '已開啟。將從下一首歌開始使用。',
+    builtinOff: '已關閉。從下一首歌開始不再使用。',
+    savedEmbed: '已允許。關閉設定後，從目前的歌曲開始使用。',
+    builtinOnEmbed: '已開啟。關閉設定後，從目前的歌曲開始使用。',
+    builtinOffEmbed: '已關閉。關閉設定後，從目前的歌曲開始不再使用。',
+    allOff: '所有來源都已關閉，將不會顯示歌詞。',
+    providers: {
+      ytm: {
+        name: 'YouTube Music',
+        desc: 'YouTube Music 內建的歌詞。依影片 ID 尋找，不會找錯歌曲。逐行同步（沒有時間軸的歌曲則沒有時間）。',
+      },
+      lrchub: {
+        name: 'LRC Hub',
+        desc: '除了歌詞，還提供翻譯、解說和歌手配色資料。' +
+          '關閉後，翻譯仍依翻譯分頁的設定取得。',
+      },
+      lrclib: {
+        name: 'LrcLib',
+        desc: '公開的逐行同步歌詞資料庫。收錄廣泛，可補上其他來源找不到的歌曲。',
+      },
+      simpmusic: {
+        name: 'SimpMusic',
+        desc: '依影片 ID 尋找的歌詞伺服器。部分歌曲有逐字同步。',
+      },
+      lyricsplus: {
+        name: 'LyricsPlus',
+        desc: '彙整 Apple Music 等來源的免費共享伺服器。經常因忙碌而沒有回應。',
+      },
+      kugou: {
+        name: 'KuGou',
+        desc: '支援的歌曲最多，回應也最快。日語歌曲也會回傳逐字同步。',
+      },
+      amll: {
+        name: 'AMLL TTML Database',
+        desc: '由志工手工對時的逐字同步（CC0）。有收錄時品質最好。約收錄 3 千首。' +
+          '使用 NetEase 的搜尋來找到歌曲。',
+      },
+      netease: {
+        name: 'NetEase Cloud Music',
+        desc: '部分歌曲有逐字同步（yrc），沒有的也會回傳逐行同步。' +
+          '與 AMLL 共用搜尋，因此允許 AMLL 後這裡也會一起啟用。',
+      },
+      liriqo: {
+        name: 'LiriQo',
+        desc: '彙整 Apple Music 等來源的 API。每首歌需要幾秒，因此只在其他來源都找不到時使用。',
+      },
+      buaaa: {
+        name: 'BuaaaBot',
+        desc: '主要提供日語歌曲的逐字同步歌詞。' +
+          '也會依影片 ID 尋找，已登錄的翻唱影片會使用該翻唱的時間軸。',
+      },
+    },
+  },
 };
 
 const PARAMS = new URLSearchParams(location.search);
@@ -351,6 +419,8 @@ const toSupportedLang = (value) => {
   const code = String(value || '').toLowerCase();
   if (code.startsWith('ja')) return 'ja';
   if (code.startsWith('ko')) return 'ko';
+  // 設定パネル(namespace.js の DEFAULT_UI_LANG)と同じ決め方
+  if (/^zh-(tw|hk|mo|hant)/.test(code)) return 'zh-TW';
   if (code.startsWith('zh')) return 'zh';
   if (code.startsWith('en')) return 'en';
   return '';

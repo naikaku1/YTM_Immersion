@@ -35,10 +35,10 @@ test('設定パネルに 3 択で出て保存される。以前の OFF は「You
   }
 })
 
-test('4 言語ぶんの文言がある', () => {
+test('5 言語ぶんの文言がある', () => {
   for (const key of ['settings_track_change_mode', 'settings_track_change_mode_desc', 'settings_track_change_song', 'settings_track_change_keep', 'settings_track_change_ytm']) {
     const hits = namespaceSource.match(new RegExp(`${key}: "`, 'g')) || []
-    assert.equal(hits.length, 4, key)
+    assert.equal(hits.length, 5, key)
   }
 })
 

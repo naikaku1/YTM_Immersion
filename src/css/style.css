@@ -4035,6 +4035,63 @@ tp-yt-paper-listbox.ytmusic-menu-popup-renderer {
   transform: translateY(4px);
 }
 
+/* 繁体字の表示言語ができたことの知らせ(Chrome が繁体字の人に 1 回だけ)。
+   Immersion を閉じている間は隠す。 */
+#ytm-zh-tw-notice {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(15, 15, 20, 0.88);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  z-index: 3001;
+  opacity: 0;
+  transform: translate(-50%, -10px);
+  transition: opacity 0.25s ease-out, transform 0.25s ease-out;
+}
+
+#ytm-zh-tw-notice.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+body:not(.ytm-custom-layout) #ytm-zh-tw-notice {
+  display: none;
+}
+
+#ytm-zh-tw-notice button {
+  border: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ytm-zh-tw-notice-switch {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #fff;
+  color: #000;
+}
+
+.ytm-zh-tw-notice-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 16px !important;
+  line-height: 1;
+}
+
 /* 歌詞の取得元の表示。押すと歌詞メニュー(取得元の切り替え / ズレ直し)が開く。
    ボタン列の真下に入れず body に置かれた時のために、隅への固定も持たせておく。
    フォールバック通知と重ならないよう左下。 */

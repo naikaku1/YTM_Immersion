@@ -22,11 +22,12 @@ test('ボタン列のすべてのボタンに名前の鍵がある', () => {
 
 test('名前は title と aria-label の両方に入り、言語を変えたら付け直す', () => {
   assert.match(ui, /function applyButtonLabels\(\) \{[\s\S]*btn\.title = label;[\s\S]*btn\.setAttribute\('aria-label', label\);/)
-  assert.match(ui, /if \(uiLanguageChanged\) \{\s*applyButtonLabels\(\);/)
+  assert.match(ui, /if \(uiLanguageChanged\) refreshUiLanguage\(\);/)
+  assert.match(ui, /function refreshUiLanguage\(\) \{\s*applyButtonLabels\(\);/)
 })
 
-test('名前の文言は 4 言語ぶんある', () => {
+test('名前の文言は 5 言語ぶんある', () => {
   for (const key of ['btn_lyrics_menu', 'btn_pip', 'btn_replay', 'btn_switch_version']) {
-    assert.equal((ns.match(new RegExp(`${key}:`, 'g')) || []).length, 4, key)
+    assert.equal((ns.match(new RegExp(`${key}:`, 'g')) || []).length, 5, key)
   }
 })

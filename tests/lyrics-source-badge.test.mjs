@@ -92,7 +92,8 @@ test('表示言語を保存したら、取得元を取り直さなくても付�
   r.context.lang = 'en'
   r.context.reapply()
   assert.equal(r.el.textContent, 'Lyrics source: LRCLIB / Line sync')
-  assert.match(uiSource, /if \(uiLanguageChanged\) \{\s*applyButtonLabels\(\);\s*applyLyricsSourceBadgeText\(\);/)
+  assert.match(uiSource, /if \(uiLanguageChanged\) refreshUiLanguage\(\);/)
+  assert.match(uiSource, /function refreshUiLanguage\(\) \{\s*applyButtonLabels\(\);\s*applyLyricsSourceBadgeText\(\);/)
   // 画面に出す文言(textContent / title)に日本語を固定で書いていない。
   // コンソールへの記録([CS] 歌詞ソース:)は開発者向けなのでそのまま
   assert.doesNotMatch(fnSource, /(?:textContent|title) = [`'][^`']*[\u3040-\u30ff]/, '日本語が固定で残っている')

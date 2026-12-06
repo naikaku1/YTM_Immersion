@@ -9,7 +9,8 @@ const KoreanPronunciation = (() => {
   const cache = new Map();
   const inflight = new Map();
   const LIMIT = 1024;
-  let enabled = true;
+  // 既定はオフ(設定の「歌詞の発音を表示」で入れた人だけに出す)
+  let enabled = false;
   let loaded = null;
 
   const remember = (key, reading) => {
@@ -151,7 +152,7 @@ const KoreanPronunciation = (() => {
   };
 
   return {
-    load: () => loaded || (loaded = Promise.all([storage.get(STORAGE_KEY), storage.get(SIZE_KEY)]).then(([value, size]) => { enabled = value !== false; fontSize = normalizeSize(size); }).catch(() => {})),
+    load: () => loaded || (loaded = Promise.all([storage.get(STORAGE_KEY), storage.get(SIZE_KEY)]).then(([value, size]) => { enabled = value === true; fontSize = normalizeSize(size); }).catch(() => {})),
     getSize: () => fontSize,
     setSize: async value => {
       fontSize = normalizeSize(value);

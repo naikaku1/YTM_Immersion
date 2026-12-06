@@ -74,6 +74,24 @@ const QUEUE_OPEN_DWELL_MS = 160;
       return playing ? entryIndexOf(playing) : -1;
     },
 
+    // YTM のキューで、その行が表に出ている行か(組の片方として隠された行でないか)。
+    // 以前は offsetParent で見ていたが、それだとキューの外側が隠れている時に
+    // 全行が「見えない」になる。YTM の右の欄を「歌詞」「関連」のタブにして
+    // いると、キュー(次の曲のタブ)は丸ごと display:none の中に入る。
+    // 行が 0 件になって描き直しを見送り続け、曲が進んでも Up Next は前の曲の
+    // ままだった(実機で再現)。
+    // 隠れているかは、行からキュー(ytmusic-player-queue)までの間だけで決める。
+    _isQueueRowShown: function (item) {
+      if (item.offsetParent !== null) return true;
+      for (let el = item; el && el.tagName !== 'YTMUSIC-PLAYER-QUEUE'; el = el.parentElement) {
+        if (el.hidden) return false;
+        try {
+          if (getComputedStyle(el).display === 'none') return false;
+        } catch (e) { return false; }
+      }
+      return true;
+    },
+
     _extractVideoIdFromQueueItem: function (queueItem) {
       // ページ側の橋渡し(page/queue-bridge.js)が置いた videoId が一番確か
       const stamped = queueItem.getAttribute('data-ytmi-video-id');
@@ -386,7 +404,7 @@ const QUEUE_OPEN_DWELL_MS = 160;
       document.dispatchEvent(new CustomEvent('ytmi-queue-stamp'));
       const allRawItems = document.querySelectorAll('ytmusic-player-queue-item');
 
-      const visibleItems = Array.from(allRawItems).filter(item => item.offsetParent !== null);
+      const visibleItems = Array.from(allRawItems).filter(item => this._isQueueRowShown(item));
 
       if (visibleItems.length === 0) return;
 

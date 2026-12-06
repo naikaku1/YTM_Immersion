@@ -7,7 +7,7 @@ const source = fs.readFileSync(new URL('../src/js/module/korean-pronunciation.js
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function harness({ stored = null, uiLang = 'ko' } = {}) {
+async function harness({ stored = true, uiLang = 'ko' } = {}) {
   const requests = [], writes = [], nodes = [];
   class Element {
     constructor(className = '') { this.className = className; this.dataset = {}; this.children = []; this.textContent = ''; this.hidden = false; this.connected = true; this.ownerDocument = document; this.style = { setProperty(key, value) { this[key] = value; } }; this.classList = { add: name => { if (!this.className.split(' ').includes(name)) this.className += ' ' + name; }, remove: name => { this.className = this.className.split(' ').filter(x => x !== name).join(' '); } }; nodes.push(this); }
@@ -23,7 +23,7 @@ function harness({ stored = null, uiLang = 'ko' } = {}) {
   const document = { createElement: () => new Element(), querySelectorAll: selector => nodes.filter(node => node.isConnected && node.className.split(' ').includes(selector.slice(1))) };
   const context = vm.createContext({
     document, console, Promise, Set, Map, config: { uiLang },
-    storage: { get: async () => stored, set: async (...args) => writes.push(args) },
+    storage: { get: async key => key === 'ytm_korean_pronunciation' ? stored : null, set: async (...args) => writes.push(args) },
     safeRuntimeSendMessage: message => { const task = deferred(); requests.push({ message, ...task }); return task.promise; },
   });
   vm.runInContext(`${source}\nthis.api = KoreanPronunciation`, context);
@@ -41,11 +41,12 @@ function harness({ stored = null, uiLang = 'ko' } = {}) {
   const end = uiSource.indexOf('function renderAnimatedTimedText', start);
   Object.assign(context, { getTimedTextCueStyle: () => '', getTimedTextSegmentHtml: () => '', animatedCaptionData: {} });
   vm.runInContext(`${uiSource.slice(start, end)}\nthis.syncTimedTextStage = syncTimedTextStage`, context);
+  await context.api.load();
   return { api: context.api, requests, writes, container, document, syncTimedTextStage: context.syncTimedTextStage };
 }
 
-test('enabled by default; original synchronized spans remain unchanged while readings load', async () => {
-  const h = harness(); await h.api.load();
+test('when turned on, original synchronized spans remain unchanged while readings load', async () => {
+  const h = await harness(); await h.api.load();
   const host = h.container(['hello', '안녕']);
   const originals = host.querySelectorAll('.lyric-main');
   h.api.decorate(host);
@@ -60,7 +61,7 @@ test('enabled by default; original synchronized spans remain unchanged while rea
 });
 
 test('repeated chorus lines and PiP coalesce, then replay uses the line cache', async () => {
-  const h = harness();
+  const h = await harness();
   const main = h.container(['hello', 'hello']); const pip = h.container(['hello', 'hello']);
   h.api.decorate(main); h.api.decorate(pip);
   assert.equal(h.requests.length, 1);
@@ -73,7 +74,7 @@ test('repeated chorus lines and PiP coalesce, then replay uses the line cache', 
 });
 
 test('detached old track and disabled subtitles cannot be restored by a late response', async () => {
-  const h = harness(); const host = h.container(['hello']);
+  const h = await harness(); const host = h.container(['hello']);
   h.api.decorate(host); const sub = host.querySelector('.lyric-pronunciation'); host.connected = false;
   h.requests[0].resolve({ success: true, lines: ['헬로'] }); await flush();
   assert.equal(sub.textContent, '');
@@ -84,22 +85,30 @@ test('detached old track and disabled subtitles cannot be restored by a late res
   assert.deepEqual(h.writes, [['ytm_korean_pronunciation', false]]);
 });
 
+test('off by default: no saved preference makes no pronunciation requests', async () => {
+  const h = await harness({ stored: null });
+  assert.equal(h.api.isEnabled(), false);
+  h.api.decorate(h.container(['hello']));
+  h.api.prepare(['hello']);
+  assert.equal(h.requests.length, 0);
+});
+
 test('saved off preference makes no pronunciation requests', async () => {
-  const h = harness({ stored: false }); await h.api.load();
+  const h = await harness({ stored: false }); await h.api.load();
   h.api.decorate(h.container(['hello']));
   assert.equal(h.requests.length, 0);
 });
 
 test('readings are literal text; neither markup nor unsupported lines become HTML', async () => {
-  const h = harness(); const host = h.container(['hello <b>world</b>', '你好']); h.api.decorate(host);
+  const h = await harness(); const host = h.container(['hello <b>world</b>', '你好']); h.api.decorate(host);
   assert.equal(host.querySelectorAll('.lyric-pronunciation').length, 1);
   h.requests[0].resolve({ success: true, lines: ['헬로 <b>월드</b>'] }); await flush();
   const sub = host.querySelector('.lyric-pronunciation');
   assert.equal(sub.textContent, '헬로 <b>월드</b>'); assert.equal(sub.children.length, 0);
 });
 
-test('Japanese song context includes Han-only lines and preserves batch size bounds', () => {
-  const h = harness(); const host = h.container(['ありがとう', '世界', ...Array.from({ length: 90 }, (_, i) => `hello ${i}`)]);
+test('Japanese song context includes Han-only lines and preserves batch size bounds', async () => {
+  const h = await harness(); const host = h.container(['ありがとう', '世界', ...Array.from({ length: 90 }, (_, i) => `hello ${i}`)]);
   h.api.decorate(host);
   assert.equal(h.requests.length, 2);
   assert.ok(h.requests.every(req => req.message.payload.japanese && req.message.payload.texts.length <= 80));
@@ -107,14 +116,14 @@ test('Japanese song context includes Han-only lines and preserves batch size bou
 });
 
 test('animated cue subtitles are separate from the caption text', async () => {
-  const h = harness(); const cue = h.container([]);
+  const h = await harness(); const cue = h.container([]);
   h.api.decorateCue(cue, 'hello', false);
   h.requests[0].resolve({ success: true, lines: ['헬로'] }); await flush();
   assert.equal(cue.querySelector('.lyric-pronunciation').textContent, '헬로');
 });
 
 test('a failed pronunciation request leaves the original visible and can be retried', async () => {
-  const h = harness(); const host = h.container(['hello']);
+  const h = await harness(); const host = h.container(['hello']);
   h.api.decorate(host);
   h.requests[0].resolve({ success: false }); await flush();
   assert.equal(host.querySelector('.lyric-main').textContent, 'hello');
@@ -126,7 +135,7 @@ test('a failed pronunciation request leaves the original visible and can be retr
 });
 
 test('reenabling pronunciation uses cached readings without another request', async () => {
-  const h = harness(); const host = h.container(['hello']); h.api.decorate(host);
+  const h = await harness(); const host = h.container(['hello']); h.api.decorate(host);
   h.requests[0].resolve({ success: true, lines: ['헬로'] }); await flush();
   await h.api.setEnabled(false); await h.api.setEnabled(true); h.api.decorate(host);
   assert.equal(h.requests.length, 1);
@@ -135,7 +144,7 @@ test('reenabling pronunciation uses cached readings without another request', as
 
 
 test('size persists, is clamped, and updates existing subtitles', async () => {
-  const h = harness(); await h.api.load(); const host = h.container(['hello']); h.api.decorate(host);
+  const h = await harness(); await h.api.load(); const host = h.container(['hello']); h.api.decorate(host);
   const sub = host.querySelector('.lyric-pronunciation');
   assert.equal(sub.style.fontSize, '20px');
   await h.api.setSize(28);
@@ -145,7 +154,7 @@ test('size persists, is clamped, and updates existing subtitles', async () => {
 });
 
 test('synchronized reading follows progress and seeking backwards', async () => {
-  const h = harness(); const host = h.container(['hello']); h.api.decorate(host);
+  const h = await harness(); const host = h.container(['hello']); h.api.decorate(host);
   const row = host.querySelector('.lyric-line'); const sub = host.querySelector('.lyric-pronunciation');
   h.requests[0].resolve({ success: true, lines: ['헬로'] }); await flush();
   h.api.paint(row, 0.75); assert.equal(sub.style['--pronunciation-progress'], '75%');
@@ -155,7 +164,7 @@ test('synchronized reading follows progress and seeking backwards', async () => 
 
 
 test('Japanese reading segments follow source character timestamps, including seeking', async () => {
-  const h = harness(); const host = h.container(['東京へ行こう']); h.api.decorate(host);
+  const h = await harness(); const host = h.container(['東京へ行こう']); h.api.decorate(host);
   const row = host.querySelector('.lyric-line');
   h.requests[0].resolve({ success: true, lines: ['토쿄에이코우'], segments: [[
     { start: 0, end: 2, text: '토쿄' }, { start: 2, end: 3, text: '에' }, { start: 3, end: 6, text: '이코우' },
@@ -177,7 +186,7 @@ test('Japanese reading segments follow source character timestamps, including se
 
 
 test('reading breaks follow measured source lines and change on resize', async () => {
-  const h = harness(); let split = 2, update;
+  const h = await harness(); let split = 2, update;
   h.document.defaultView = { requestAnimationFrame: cb => cb(), ResizeObserver: class {
     constructor(callback) { update = callback; } observe(target) { this.target = target; } unobserve() {}
   } };
@@ -197,26 +206,26 @@ test('reading breaks follow measured source lines and change on resize', async (
 
 test('display language selects reading target and Chinese never sends lyric text', async () => {
   for (const target of ['ko', 'ja', 'en']) {
-    const h = harness({ uiLang: target }); const host = h.container([target === 'ko' ? 'hello' : '사랑해']);
+    const h = await harness({ uiLang: target }); const host = h.container([target === 'ko' ? 'hello' : '사랑해']);
     h.api.decorate(host);
     assert.equal(h.requests.length, 1);
     assert.equal(h.requests[0].message.payload.target, target);
     assert.equal(host.querySelector('.lyric-pronunciation').lang, target);
   }
-  const h = harness({ uiLang: 'zh' }); h.api.decorate(h.container(['hello', '사랑해', 'こんにちは']));
+  const h = await harness({ uiLang: 'zh' }); h.api.decorate(h.container(['hello', '사랑해', 'こんにちは']));
   assert.equal(h.requests.length, 0);
 });
 
-test('rows already written in display language do not request a reading', () => {
+test('rows already written in display language do not request a reading', async () => {
   for (const [uiLang, text] of [['ko', '사랑해'], ['ja', 'こんにちは'], ['en', 'hello']]) {
-    const h = harness({ uiLang }); const host = h.container([text]); h.api.decorate(host);
+    const h = await harness({ uiLang }); const host = h.container([text]); h.api.decorate(host);
     assert.equal(h.requests.length, 0); assert.equal(host.querySelector('.lyric-pronunciation'), null);
   }
 });
 
 
 test('prefetched readings are applied when a new animated cue attaches', async () => {
-  const h = harness(); h.api.prepare(['hello']);
+  const h = await harness(); h.api.prepare(['hello']);
   h.requests[0].resolve({ success: true, lines: ['헬로'] }); await flush();
   const create = h.document.createElement;
   h.document.createElement = tag => { const node = create(tag); node.connected = false; return node; };
@@ -230,19 +239,19 @@ test('prefetched readings are applied when a new animated cue attaches', async (
   assert.equal(cue.querySelectorAll('.lyric-pronunciation').length, 1);
 });
 
-test('caption prefetch skips same-language rows and preserves mixed-script readings', () => {
+test('caption prefetch skips same-language rows and preserves mixed-script readings', async () => {
   for (const [uiLang, own, foreign] of [['ja', 'こんにちは', '사랑해'], ['en', 'hello', 'こんにちは'], ['ko', '안녕', 'hello']]) {
-    const h = harness({ uiLang });
+    const h = await harness({ uiLang });
     h.api.prepare([own]); assert.equal(h.requests.length, 0);
     h.api.prepare([own, foreign, foreign, `${own} ${foreign}`]);
     assert.deepEqual(Array.from(h.requests[0].message.payload.texts), [foreign, `${own} ${foreign}`]);
   }
-  const h = harness({ uiLang: 'zh' }); h.api.prepare(['hello', 'こんにちは']);
+  const h = await harness({ uiLang: 'zh' }); h.api.prepare(['hello', 'こんにちは']);
   assert.equal(h.requests.length, 0);
 });
 
 test('out-of-order batches update every repeated main and PiP row once', async () => {
-  const h = harness();
+  const h = await harness();
   const texts = [...Array.from({ length: 165 }, (_, i) => `hello ${i}`), 'hello 0', 'hello 164'];
   const main = h.container(texts), pip = h.container(texts);
   h.api.decorate(main); h.api.decorate(pip);

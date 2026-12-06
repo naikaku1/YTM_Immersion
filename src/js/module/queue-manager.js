@@ -53,25 +53,40 @@ const QUEUE_OPEN_DWELL_MS = 160;
     // 最初に描いた「一番上が再生中」のまま更新されなくなっていた
     // (動画モードで、曲は進むのにキューはずっと上の曲)。
     // 印の付いた行を組ごと探し、それでも無ければ再生中の videoId で引き当てる。
+    //
+    // ログインしていると、YTM は前に流した組の見えていない方の行に印を残したまま
+    // にすることがあり、印の付いた行が 2 つになる(実機: 前の曲「クリスマスソング」の
+    // 隠れた版と、今の曲の見えている行)。先頭の印だけを見ていたので、ずっと前の
+    // 曲を再生中とみなし、Up Next が曲に追従しなくなっていた。
+    // 印が複数ある時は、今の曲の videoId の行 → 見えている行 の順で選ぶ。
     _findCurrentQueueIndex: function (visibleItems, allItems) {
       const entryIndexOf = (item) => {
         const pair = item.closest && item.closest('ytmusic-playlist-panel-video-wrapper-renderer');
         return pair ? visibleItems.findIndex(v => pair.contains(v)) : visibleItems.indexOf(item);
       };
       const all = Array.from(allItems);
-      const selected = all.find(item => item.hasAttribute('selected'));
-      if (selected) {
-        const index = entryIndexOf(selected);
-        if (index !== -1) return index;
-      }
+      const selectedRows = all.filter(item => item.hasAttribute('selected'));
       let videoId = null;
       try {
         videoId = (typeof getCurrentVideoId === 'function' && getCurrentVideoId())
           || new URL(location.href).searchParams.get('v');
       } catch (e) { /* 取れなければ印だけで決める */ }
-      if (!videoId) return -1;
-      const playing = all.find(item => this._extractVideoIdFromQueueItem(item) === videoId);
-      return playing ? entryIndexOf(playing) : -1;
+      const isPlayingVideo = (item) => !!videoId && this._extractVideoIdFromQueueItem(item) === videoId;
+      const candidates = [
+        // 1. 印があり、今の曲の videoId の行(組の見えていない方でもよい)
+        ...selectedRows.filter(isPlayingVideo),
+        // 2. 印がある見えている行
+        ...selectedRows.filter(item => visibleItems.includes(item)),
+        // 3. 印は無いが、今の曲の videoId の行
+        ...all.filter(isPlayingVideo),
+        // 4. 印がある行(組の見えていない方)
+        ...selectedRows,
+      ];
+      for (const item of candidates) {
+        const index = entryIndexOf(item);
+        if (index !== -1) return index;
+      }
+      return -1;
     },
 
     // YTM のキューで、その行が表に出ている行か(組の片方として隠された行でないか)。

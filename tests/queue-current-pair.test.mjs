@@ -80,3 +80,34 @@ test('syncQueue は見える行だけで印を探さない', () => {
   const sync = queueSource.slice(queueSource.indexOf('syncQueue: function'))
   assert.match(sync, /let currentIndex = this\._findCurrentQueueIndex\(visibleItems, allRawItems\);/)
 })
+
+// 実機(ログイン中)で、印の付いた行が 2 つあった。前の曲の組の見えていない方に
+// 印が残り、今の曲の見えている行にも印がある。先頭の印だけを見て、ずっと前の曲を
+// 再生中としていた(Up Next が曲に追従しない)。
+test('前の曲の組の見えていない方に印が残っていても、今の曲の行を再生中とする', () => {
+  const QM = load({ videoId: 's2' })
+  const first = pairItems('s1', 'm1', { selected: 'mv' }) // 残った古い印
+  const second = pairItems('s2', 'm2', { selected: 'song' }) // 今の曲
+  const third = pairItems('s3', 'm3')
+  const visible = [first.song, second.song, third.song]
+  const all = [first.song, first.mv, second.song, second.mv, third.song, third.mv]
+  assert.equal(QM._findCurrentQueueIndex(visible, all), 1)
+})
+
+test('videoId が取れなくても、印が複数あれば見えている行の方を選ぶ', () => {
+  const QM = load()
+  const first = pairItems('s1', 'm1', { selected: 'mv' })
+  const second = pairItems('s2', 'm2', { selected: 'song' })
+  const visible = [first.song, second.song]
+  const all = [first.song, first.mv, second.song, second.mv]
+  assert.equal(QM._findCurrentQueueIndex(visible, all), 1)
+})
+
+test('動画モードで今の曲が組の見えていない方(MV 版)でも、古い印より今の曲を選ぶ', () => {
+  const QM = load({ videoId: 'm2' })
+  const first = pairItems('s1', 'm1', { selected: 'song' }) // 見えている行に残った古い印
+  const second = pairItems('s2', 'm2', { selected: 'mv' }) // 今流している MV 版
+  const visible = [first.song, second.song]
+  const all = [first.song, first.mv, second.song, second.mv]
+  assert.equal(QM._findCurrentQueueIndex(visible, all), 1)
+})

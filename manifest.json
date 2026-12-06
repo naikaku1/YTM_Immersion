@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "120",
-  "name": "YTM-Immersion",
+  "name": "__MSG_extName__",
+  "short_name": "YTM-Immersion",
   "version": "3.0.7",
-  "description": "YouTube Musicをもっと美しく",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "permissions": [
     "storage",
     "alarms",
@@ -30,14 +32,14 @@
     "https://buaaa.buachi.work/*"
   ],
   "action": {
-    "default_title": "Immersion を開く / 閉じる"
+    "default_title": "__MSG_toggleImmersion__"
   },
   "commands": {
     "toggle-immersion": {
       "suggested_key": {
         "default": "Alt+Shift+I"
       },
-      "description": "Immersion を開く / 閉じる"
+      "description": "__MSG_toggleImmersion__"
     }
   },
   "options_ui": {

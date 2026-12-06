@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "YTM-Immersion – YouTube Music 同步歌詞",
+    "description": "Extension name shown in the Chrome Web Store and chrome://extensions (max 75 characters)"
+  },
+  "extDescription": {
+    "message": "把 YouTube Music 變成全螢幕歌詞播放器：逐字同步歌詞、翻譯、專輯封面背景與歌詞卡片。",
+    "description": "Short description shown in the Chrome Web Store (max 132 characters)"
+  },
+  "toggleImmersion": {
+    "message": "開啟 / 關閉 Immersion",
+    "description": "Toolbar button tooltip and keyboard shortcut label"
+  }
+}

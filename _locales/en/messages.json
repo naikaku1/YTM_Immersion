@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "YTM-Immersion – Synced Lyrics for YouTube Music",
+    "description": "Extension name shown in the Chrome Web Store and chrome://extensions (max 75 characters)"
+  },
+  "extDescription": {
+    "message": "Turn YouTube Music into a full-screen lyrics player: word-by-word synced lyrics, translations, artwork backgrounds and lyric cards.",
+    "description": "Short description shown in the Chrome Web Store (max 132 characters)"
+  },
+  "toggleImmersion": {
+    "message": "Open / close Immersion",
+    "description": "Toolbar button tooltip and keyboard shortcut label"
+  }
+}

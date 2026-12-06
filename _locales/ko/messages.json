@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "YTM-Immersion – YouTube Music 실시간 가사",
+    "description": "Extension name shown in the Chrome Web Store and chrome://extensions (max 75 characters)"
+  },
+  "extDescription": {
+    "message": "YouTube Music을 전체 화면 가사 플레이어로. 단어별 싱크 가사, 번역, 앨범 아트 배경, 가사 카드.",
+    "description": "Short description shown in the Chrome Web Store (max 132 characters)"
+  },
+  "toggleImmersion": {
+    "message": "Immersion 열기 / 닫기",
+    "description": "Toolbar button tooltip and keyboard shortcut label"
+  }
+}

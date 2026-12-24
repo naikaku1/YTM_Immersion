@@ -40,6 +40,7 @@ export function normalizeNowPlayingPayload(value) {
       !Number.isSafeInteger(value.duration_ms) || value.duration_ms < 0 ||
       typeof value.is_playing !== 'boolean') return null;
   const payload = {
+    source_app: 'YTM-I',
     track,
     position_ms: value.position_ms,
     duration_ms: value.duration_ms,
